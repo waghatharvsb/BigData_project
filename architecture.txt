@@ -1,0 +1,37 @@
+USGS Earthquake Streaming Project
+
+1. Data Source
+   - USGS GeoJSON earthquake feed
+   - Default feed: all earthquakes from the past hour
+
+2. Ingestion
+   - src/producers/usgs_earthquake_producer.py
+   - Polls the USGS API
+   - Normalizes each earthquake record
+   - Publishes JSON events to Kafka topic: usgs_earthquakes
+
+3. Stream Processing
+   - src/spark/stream_to_mysql.py
+   - Reads from Kafka
+   - Parses JSON
+   - Validates latitude, longitude, and event id
+   - Converts USGS millisecond timestamps into SQL timestamps
+   - Writes rows to MySQL
+
+4. Storage
+   - MySQL database: earthquake_db
+   - Table: earthquakes
+   - SQL schema: sql/init.sql
+
+5. Visualization
+   - dashboard/app.py
+   - Streamlit dashboard
+   - Shows KPIs, charts, recent data, and world map
+
+6. Orchestration
+   - dags/earthquake_pipeline_dag.py
+   - Creates Kafka topic
+   - Starts producer
+   - Starts Spark streaming job
+   - Starts dashboard
+

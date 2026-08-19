@@ -1,11 +1,14 @@
 import os
 from datetime import datetime, timedelta
+from pathlib import Path
 
 from airflow import DAG
 from airflow.operators.bash import BashOperator
 
 
-PROJECT_HOME = os.getenv("PROJECT_HOME", "/media/sunbeam/New Volume/BigDataProject1")
+# Use the checked-out project by default; PROJECT_HOME may override this when the
+# DAG is deployed elsewhere.
+PROJECT_HOME = os.getenv("PROJECT_HOME", str(Path(__file__).resolve().parents[1]))
 SPARK_KAFKA_PACKAGE = os.getenv(
     "SPARK_KAFKA_PACKAGE",
     "org.apache.spark:spark-sql-kafka-0-10_2.13:4.1.1",
@@ -42,6 +45,11 @@ with DAG(
           sleep 5
         done
 
+        if ! kafka-topics.sh --bootstrap-server localhost:29092 --list >/dev/null 2>&1; then
+          echo "Kafka did not become ready in time"
+          exit 1
+        fi
+
         kafka-topics.sh --create --if-not-exists \
           --bootstrap-server localhost:29092 \
           --topic usgs_earthquakes \
@@ -57,6 +65,12 @@ with DAG(
         set -e
         cd "{PROJECT_HOME}"
 
+        if [ -s producer.pid ] && kill -0 "$(cat producer.pid)" 2>/dev/null; then
+          echo "Producer is already running with PID $(cat producer.pid)"
+          exit 0
+        fi
+
+        rm -f producer.pid
         nohup .venv/bin/python src/producers/usgs_earthquake_producer.py \
           > producer.log 2>&1 < /dev/null &
 
@@ -72,11 +86,15 @@ with DAG(
         set -e
         cd "{PROJECT_HOME}"
 
+        if [ -s spark_stream.pid ] && kill -0 "$(cat spark_stream.pid)" 2>/dev/null; then
+          echo "Spark stream is already running with PID $(cat spark_stream.pid)"
+          exit 0
+        fi
+
         export PYSPARK_PYTHON="{PROJECT_HOME}/.venv/bin/python"
         export PYSPARK_DRIVER_PYTHON="{PROJECT_HOME}/.venv/bin/python"
 
-        rm -rf checkpoints/usgs_earthquakes_mysql
-
+        rm -f spark_stream.pid
         nohup spark-submit \
           --packages "{SPARK_KAFKA_PACKAGE}" \
           src/spark/stream_to_mysql.py \
@@ -94,12 +112,19 @@ with DAG(
         set -e
         cd "{PROJECT_HOME}"
 
+        if [ -s dashboard.pid ] && kill -0 "$(cat dashboard.pid)" 2>/dev/null; then
+          echo "Dashboard is already running with PID $(cat dashboard.pid)"
+          exit 0
+        fi
+
         if ss -ltn | grep -q ':8501 '; then
           echo "Dashboard is already running on port 8501"
           exit 0
         fi
 
-        nohup .venv/bin/streamlit run dashboard/app.py --server.port 8501 \
+        rm -f dashboard.pid
+        nohup .venv/bin/streamlit run dashboard/app.py \
+          --server.address 127.0.0.1 --server.headless true --server.port 8501 \
           > dashboard.log 2>&1 < /dev/null &
 
         echo $! > dashboard.pid

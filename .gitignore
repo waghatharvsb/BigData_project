@@ -1,0 +1,10 @@
+.venv/
+.airflow-venv/
+.airflow/
+.env
+.env.save
+__pycache__/
+*.py[cod]
+checkpoints/
+*.log
+*.pid
